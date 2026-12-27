@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -16,7 +19,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -25,13 +28,23 @@ import java.util.Locale
 private val orange = Color(0xFFFF902F)
 private val ink = Color(0xFF132738)
 private val panel = RoundedCornerShape(18.dp)
-private fun money(value: Int) = "UGX " + String.format(Locale.US, "%,d", value)
+private fun money(value: Int) = (if (value < 0) "-UGX " else "UGX ") +
+    String.format(Locale.US, "%,d", kotlin.math.abs(value.toLong()))
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent { Passenger(viewModel()) }
+        setContent {
+            val demo = viewModel<Demo>()
+            val dark = demo.dark
+            DisposableEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
+            Passenger(demo)
+        }
     }
 }
 
@@ -50,7 +63,8 @@ private fun Passenger(d: Demo) {
     val root = tabs.any { it.first == d.page }
     val canBack = d.page != Page.Home && d.page != Page.Welcome
     BackHandler(canBack) { d.back() }
-    val colors = if (d.dark) darkColorScheme(primary = orange, onPrimary = ink, background = ink)
+    val colors = if (d.dark) darkColorScheme(primary = orange, onPrimary = ink, background = ink,
+        surface = Color(0xFF21394A), surfaceContainer = Color(0xFF21394A), onSurface = Color.White)
         else lightColorScheme(primary = Color(0xFF993900), onPrimary = Color.White,
             background = Color(0xFFF1F6FA), onBackground = ink, surface = Color.White, onSurface = ink)
     MaterialTheme(colorScheme = colors) {
@@ -100,7 +114,7 @@ private fun Passenger(d: Demo) {
                                 if (d.page == Page.Wallet) {
                                     Balance(d)
                                     Action("Add UGX 10,000 in demo") {
-                                        d.entries.add(0, Entry("Demo top-up", 10000))
+                                        d.topUp(10000)
                                     }
                                 }
                                 Text("Recent transactions", fontWeight = FontWeight.Bold)
@@ -147,7 +161,8 @@ private fun Action(label: String, enabled: Boolean = true, click: () -> Unit) {
 
 @Composable
 private fun Balance(d: Demo) {
-    Surface(color = ink, contentColor = Color.White, shape = panel, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = if (d.dark) Color(0xFF304E62) else ink, contentColor = Color.White,
+        shape = panel, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             Text("Demo wallet", color = orange)
             Heading(money(d.balance))
@@ -167,7 +182,9 @@ private fun Receipt(entry: Entry) {
 @Composable
 private fun Dashboard(d: Demo) {
     Heading("Hello, passenger")
-    Box(Modifier.clip(panel).clickable(onClickLabel = "View wallet") { d.page = Page.Wallet }) { Balance(d) }
+    Box(Modifier.clip(panel).clickable(onClickLabel = "View wallet", role = Role.Button) {
+        d.page = Page.Wallet
+    }) { Balance(d) }
     Surface(color = orange, contentColor = ink, shape = panel) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Choose a service", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -213,10 +230,14 @@ private fun Journey(d: Demo) {
         TextButton(onClick = d::home) { Text("Cancel simulation") }
     } else {
         Text("Drop-off", fontWeight = FontWeight.Bold)
-        d.stops.forEachIndexed { index, name -> Choice(name, index == d.stop) { d.stop = index } }
+        Column(Modifier.selectableGroup()) {
+            d.stops.forEachIndexed { index, name -> Choice(name, index == d.stop) { d.stop = index } }
+        }
         Heading(money(d.fare))
-        Choice("Wallet · ${money(d.balance)}", !d.cash) { d.cash = false }
-        Choice("Cash", d.cash) { d.cash = true }
+        Column(Modifier.selectableGroup()) {
+            Choice("Wallet · ${money(d.balance)}", !d.cash) { d.cash = false }
+            Choice("Cash", d.cash) { d.cash = true }
+        }
         val enough = d.cash || d.balance >= d.fare
         if (!enough) Text("Wallet balance too low. Select cash or add demo funds in Wallet.")
         Action("Confirm demo ${d.service.lowercase()}", enough, d::start)
@@ -225,7 +246,7 @@ private fun Journey(d: Demo) {
 
 @Composable
 private fun Choice(name: String, selected: Boolean, choose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = choose).heightIn(min = 48.dp),
+    Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = choose).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected, onClick = null, modifier = Modifier.padding(horizontal = 12.dp))
         Text(name)
@@ -242,8 +263,10 @@ private fun Shop(d: Demo) {
     Heading(d.service)
     Balance(d)
     var selected by remember { mutableIntStateOf(0) }
-    products.forEachIndexed { i, (product, cost) ->
-        Choice("$product · ${money(cost)}", i == selected) { selected = i }
+    Column(Modifier.selectableGroup()) {
+        products.forEachIndexed { i, (product, cost) ->
+            Choice("$product · ${money(cost)}", i == selected) { selected = i }
+        }
     }
     val (product, cost) = products[selected]
     Text(if (cost > d.balance) "Add demo funds in Wallet to continue." else "For the sample account only.")

@@ -15,7 +15,8 @@ class Demo : ViewModel() {
     var dark by mutableStateOf(false)
     var step by mutableIntStateOf(0)
         private set
-    val entries = mutableStateListOf<Entry>()
+    private val ledger = mutableStateListOf<Entry>()
+    val entries: List<Entry> get() = ledger
     val balance get() = 25000 + entries.sumOf { if (it.cash) 0 else it.amount }
     val stops = listOf("Wandegeya", "Makerere", "Kasubi")
     val fare get() = (3500 + stop * 1500) * when (service) {
@@ -26,8 +27,11 @@ class Demo : ViewModel() {
     val tracking get() = page == Page.Track
     val stages = listOf("Finding a driver", "Driver assigned", "At pickup", "On the way", "At destination")
 
+    private var confirmed: Entry? = null
+
     fun start() {
-        if (!cash && balance < fare) return
+        if (tracking || stop !in stops.indices || (!cash && balance < fare)) return
+        confirmed = Entry("$service to ${stops[stop]}", -fare, cash)
         step = 0
         page = Page.Track
     }
@@ -35,24 +39,33 @@ class Demo : ViewModel() {
     fun advance() {
         if (!tracking) return
         if (step < stages.lastIndex) step++ else {
-            entries.add(0, Entry("$service to ${stops[stop]}", -fare, cash))
+            ledger.add(0, confirmed ?: return)
+            confirmed = null
             page = Page.Receipt
         }
     }
 
+    fun topUp(amount: Int) {
+        if (!tracking && amount in 1..(Int.MAX_VALUE - balance)) {
+            ledger.add(0, Entry("Demo top-up", amount))
+        }
+    }
+
     fun buy(title: String, cost: Int) {
-        if (cost !in 1..balance) return
-        entries.add(0, Entry(title, -cost))
+        if (tracking || cost !in 1..balance) return
+        ledger.add(0, Entry(title, -cost))
         page = Page.Receipt
     }
 
     fun home() {
+        confirmed = null
         page = Page.Home
         step = 0
     }
 
     fun reset() {
-        entries.clear()
+        confirmed = null
+        ledger.clear()
         service = "Boda"
         cash = false
         stop = 0
@@ -64,7 +77,11 @@ class Demo : ViewModel() {
         when (page) {
             Page.Login -> page = Page.Welcome
             Page.Code -> page = Page.Login
-            Page.Track -> page = Page.Route
+            Page.Track -> {
+                confirmed = null
+                step = 0
+                page = Page.Route
+            }
             else -> home()
         }
     }

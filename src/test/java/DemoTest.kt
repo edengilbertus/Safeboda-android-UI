@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DemoTest {
+    @Test fun demoTopUpRejectsInvalidAmounts() {
+        val d = Demo()
+        d.topUp(-500)
+        d.topUp(Int.MAX_VALUE)
+        d.topUp(10000)
+        assertEquals(35000, d.balance)
+        assertEquals(1, d.entries.size)
+    }
+
     @Test fun confirmedTripKeepsItsQuote() {
         val d = Demo()
         d.start()
