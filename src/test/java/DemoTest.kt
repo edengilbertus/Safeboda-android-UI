@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DemoTest {
+    @Test fun confirmedTripKeepsItsQuote() {
+        val d = Demo()
+        d.start()
+        d.cash = true
+        d.stop = 2
+        d.service = "Car"
+        repeat(5) { d.advance() }
+        assertEquals(Entry("Boda to Wandegeya", -3500), d.entries.single())
+    }
+
+    @Test fun backCancelsTripAndInvalidPurchasesLeaveNoEntry() {
+        val d = Demo()
+        d.start()
+        d.back()
+        repeat(5) { d.advance() }
+        d.buy("Power", 25001)
+        d.buy("Power", -1)
+        assertTrue(d.entries.isEmpty())
+        assertEquals(Page.Route, d.page)
+    }
+
     @Test fun walletChargeHappensOnlyOnce() {
         val d = Demo()
         d.start()
